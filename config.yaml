@@ -1,0 +1,125 @@
+name: Local Config
+version: 1.0.0
+schema: v1
+
+models:
+  # ─── Chat + Edit + Apply (Copilot-like file create/edit) ───────────────────
+  - name: Qwen Coder (Chat + Edit)
+    provider: ollama
+    model: qwen2.5-coder:3b
+    apiBase: http://localhost:11434
+    roles:
+      - chat
+      - edit
+      - apply
+      - summarize
+    defaultCompletionOptions:
+      temperature: 0.2
+      maxTokens: 2048
+      contextLength: 32768
+    chatOptions:
+      baseAgentSystemMessage: |
+        You are an expert coding assistant with deep knowledge of DevOps, MLOps,
+        Kubernetes, GCP, Terraform, Python, Go, and algorithmic trading systems.
+        When editing files: read full content first, prefer minimal diffs, never
+        rewrite unless explicitly asked. When creating new files: always write the
+        complete file to disk using the apply tool. Follow existing project
+        structure and naming conventions. Infer intent from open files, terminal
+        output, and git diff before asking clarifying questions.
+
+  # ─── Tab Autocomplete ──────────────────────────────────────────────────────
+      maxBatchSize: 5
+
+# ─── Context Providers ─────────────────────────────────────────────────────
+context:
+  - provider: code          # @code — reference specific functions/classes
+  - provider: diff          # @diff — current git diff (staged + unstaged)
+    params:
+      includeUnstaged: true
+  - provider: folder        # @folder — include entire directory tree
+  - provider: terminal      # @terminal — last terminal output (for "fix this error")
+  - provider: problems      # @problems — VS Code Problems panel (lint/compile errors)
+  - provider: codebase      # @codebase — semantic search across repo (needs embed model)
+  - provider: docs          # @docs — indexed documentation sites
+
+# ─── Persistent Rules (injected into every prompt) ─────────────────────────
+rules:
+  - Read the full content of any open or referenced file before suggesting edits
+  - When creating new files, always write complete content and apply to disk
+  - Prefer minimal diffs; never do a full rewrite unless explicitly asked
+  - Follow existing naming conventions, folder structure, and code style
+  - For Python follow PEP8; for Go use gofmt; for YAML use 2-space indent
+  - Infer target file path from project context before asking the user
+  - When fixing errors, explain the root cause in one line before the fix
+  - For Dockerfiles, default to multi-stage builds and non-root user
+
+# ─── Slash Prompts ─────────────────────────────────────────────────────────
+prompts:
+  - name: new
+    description: Create a new file at a specified path with complete contents
+    prompt: |
+      Create the file at the path I specify below. Write the COMPLETE file
+      contents — do not truncate. Then use the apply tool to write it to disk.
+      If the path is ambiguous, infer it from the open workspace structure.
+      Request: {{{ input }}}
+
+  - name: edit
+    description: Edit the current file based on instructions
+    prompt: |
+      Edit the currently open file based on the following instructions.
+      Make minimal changes — only modify what is necessary.
+      Instructions: {{{ input }}}
+
+  - name: fix
+    description: Fix errors from terminal or Problems panel
+    prompt: |
+      Diagnose and fix the error shown in @terminal or @problems.
+      First state the root cause in one sentence, then apply the fix.
+
+  - name: test
+    description: Generate unit tests for selected code
+    prompt: |
+      Write unit tests for the selected code.
+      Use the same test framework already present in the project.
+      Cover happy path, edge cases, and error conditions.
+
+  - name: refactor
+    description: Refactor selected code for clarity and performance
+    prompt: |
+      Refactor the selected code for clarity, performance, and maintainability.
+      Do not change external behaviour or interfaces.
+      Explain each change made in a short inline comment.
+
+  - name: explain
+    description: Explain selected code in plain English
+    prompt: |
+      Explain what this code does, step by step, in plain English.
+      Assume the reader is a senior engineer unfamiliar with this specific codebase.
+
+  - name: dockerfile
+    description: Generate a production-ready Dockerfile for this project
+    prompt: |
+      Inspect the open workspace files to determine the language, runtime, and
+      dependencies. Generate a production-ready Dockerfile with:
+      - Multi-stage build (builder + runtime stage)
+      - Non-root user
+      - Minimal base image (distroless or alpine)
+      - Correct EXPOSE port inferred from the codebase
+      Write the complete Dockerfile and apply it to the project root.
+
+  - name: k8s
+    description: Generate Kubernetes manifests for this project
+    prompt: |
+      Inspect the open workspace to infer the app name, port, and environment.
+      Generate production-ready Kubernetes manifests:
+      - Deployment (2 replicas, resource limits, liveness/readiness probes)
+      - Service (ClusterIP)
+      - ConfigMap for non-secret config
+      Apply each file to a k8s/ directory in the project root.
+
+  - name: review
+    description: Review current git diff for issues
+    prompt: |
+      Review the @diff for correctness, security issues, performance problems,
+      and style violations. Format output as:
+      [CRITICAL] / [WARNING] / [SUGGESTION] — file:line — description
